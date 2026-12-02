@@ -107,6 +107,25 @@
     </div>
 
     <div class="console-head content-head">
+      <h1>Test page leads</h1>
+    </div>
+    <p class="sub">Your free readiness test lives at <a id="leadsAddress" href="/">your address</a>. Everyone who signs up or takes the test there shows up here, with their best score.</p>
+
+    <div class="editor">
+      <div class="cta-row">
+        <a class="inf ghost small" id="leadsCsv" href="#" download>Download CSV</a>
+        <span class="cta-note" id="leadsCount"></span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Email</th><th>Name</th><th>Best score</th><th>Tests</th><th>Last seen</th></tr></thead>
+          <tbody id="leadRows"></tbody>
+        </table>
+      </div>
+      <p class="msg" id="leadsMsg"></p>
+    </div>
+
+    <div class="console-head content-head">
       <h1>Cohorts</h1>
     </div>
     <p class="sub">Group your learners into batches and watch each batch's readiness: how much they have practised and how solid it is.</p>

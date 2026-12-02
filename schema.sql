@@ -15,9 +15,11 @@ CREATE TABLE IF NOT EXISTS users (
   handle        TEXT,
   display_name  TEXT,
   email_verified INTEGER NOT NULL DEFAULT 0,
+  source_org_id TEXT,
   created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_handle ON users(handle);
+CREATE INDEX IF NOT EXISTS idx_users_source_org ON users(source_org_id);
 
 CREATE TABLE IF NOT EXISTS email_verifications (
   token      TEXT PRIMARY KEY,
@@ -372,10 +374,12 @@ CREATE TABLE IF NOT EXISTS score_results (
   detail         TEXT,
   code           TEXT,
   candidate_name TEXT,
+  source_org_id  TEXT,
   created_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_scoreresults_user ON score_results(user_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_scoreresults_code ON score_results(code);
+CREATE INDEX IF NOT EXISTS idx_scoreresults_source_org ON score_results(source_org_id, created_at);
 
 -- Scenario-depth chains for the SecMox Score: a realistic scenario and an
 -- ordered ladder of auto-scored steps that escalate in difficulty. The score

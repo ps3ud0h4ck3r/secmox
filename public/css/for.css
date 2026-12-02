@@ -1,0 +1,26 @@
+/* A company's subdomain front page (craw.secmox.com): the branded free test.
+   Shared tokens and components come from secmox.css, which must load first. */
+
+.for-brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+.for-brand .org-logo{height:36px;width:auto;max-width:140px;border-radius:6px;background:#fff;padding:3px;object-fit:contain}
+.for-org{font-family:var(--display);font-weight:700;font-size:18px;color:var(--text)}
+.for-x{color:var(--faint);font-family:var(--mono)}
+.for-brand .brand .wordmark{font-size:16px}
+
+.for-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:48px;align-items:center}
+.for-hero .prompt-line{font-family:var(--mono);font-size:14px;color:var(--neon);margin:0 0 22px;overflow-wrap:anywhere}
+
+.for-log{font-family:var(--mono);font-size:14px;color:var(--dim);line-height:1.6}
+.for-log p{margin:0 0 8px}
+.for-t{color:var(--faint);margin-right:10px}
+.for-ask{color:var(--neon);margin-top:16px !important}
+
+.for-points{padding-top:8px}
+.for-h2{font-size:clamp(22px,2.6vw,30px);margin:0 0 20px}
+.for-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.for-cards p{color:var(--dim);margin:8px 0 0;font-size:15.5px}
+.for-consent{color:var(--faint);font-size:14px;max-width:70ch;margin:28px 0 0}
+
+@media(max-width:900px){
+  .for-grid,.for-cards{grid-template-columns:1fr}
+}
