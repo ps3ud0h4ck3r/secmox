@@ -143,6 +143,9 @@ const OPEN_ROUTES = new Set([
   // invitee can see who invited them before they have an account. Accepting
   // still requires being signed in as the invited email.
   '/api/invites/preview',
+  // The brand of a company subdomain (name and logo), for the loading screen
+  // before anyone has signed in. Both are already public on that page.
+  '/api/brand',
 ]);
 
 app.use('/api/*', async (c, next) => {
@@ -2797,6 +2800,13 @@ async function orgLeads(db, orgId) {
     last_at: r.last_at ?? null,
   }));
 }
+
+// The company whose subdomain this request came in on, for the co-branded
+// loading screen. secmox.com itself, or an unknown subdomain, has no brand.
+app.get('/api/brand', async (c) => {
+  const org = await orgFromHost(c.env.DB, new URL(c.req.url).hostname);
+  return c.json({ brand: org ? { name: org.name, logo: org.logo ?? null } : null });
+});
 
 app.get('/api/org/:orgId/leads', async (c) => {
   const orgId = c.req.param('orgId');

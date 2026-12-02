@@ -1,6 +1,6 @@
 import { $, api, say, wirePasswordToggles, ROLE_LABEL } from './common.js';
 import { loadLabs, openLab, setLabHandlers } from './labs.js';
-import { splash } from './splash.js';
+import { splash, setSplashBrand } from './splash.js';
 import { loadScenarios, openScenario, setScenarioHandlers, wireScenario }
   from './scenarios.js';
 import { loadReadiness, wireReadiness, setReadinessHandlers } from './readiness.js';
@@ -494,7 +494,16 @@ async function enterApp() {
 
 // A learner who belongs to a company sees its logo and name in the sidebar, so
 // the app feels like their programme.
+// The loading screen carries the company too. On a company's subdomain that
+// company wins; otherwise it is the first company the learner belongs to.
+let hostBrand = null;
+function applySplashBrand(orgs) {
+  if (hostBrand) return setSplashBrand(hostBrand);
+  setSplashBrand((orgs || []).find((o) => o.name) || null);
+}
+
 function setOrgBrand(orgs) {
+  applySplashBrand(orgs);
   const org = (orgs || []).find((o) => o.name);
   const wrap = $('orgBrand');
   if (!org) {
@@ -1280,6 +1289,18 @@ async function loadCoverage() {
   // Ask first, then decide whether to show anything. Wrapping the session
   // check itself would make every signed-out visitor sit through a logo on
   // the way to a sign in form.
+  // On a company's subdomain (craw.secmox.com), fetch its brand first so even
+  // the sign-in loading screen shows the company. Never blocks on failure.
+  const host = location.hostname;
+  if (host.endsWith('.secmox.com') && host !== 'www.secmox.com') {
+    try {
+      hostBrand = (await api('/api/brand')).brand || null;
+      setSplashBrand(hostBrand);
+    } catch (_) {
+      /* no brand: the plain SecMox screen */
+    }
+  }
+
   let me;
   try {
     me = await api('/api/me');
@@ -1289,6 +1310,7 @@ async function loadCoverage() {
   }
 
   state.user = me.user;
+  applySplashBrand(me.user.orgs);
   applyImpersonation(me.user);
   await splash({
     note: 'restoring your session',

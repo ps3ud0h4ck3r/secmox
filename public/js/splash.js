@@ -19,9 +19,41 @@ const MARK = `<svg class="splash-mark" viewBox="0 0 32 32" aria-hidden="true">
   <path class="core" d="M11 13 L16 10 L21 13 V19 L16 22 L11 19 Z"/>
 </svg>`;
 
+// A company's learners, and anyone on its subdomain, see the company on top,
+// an x, then the SecMox lockup: "Craw Security x SecMox". With no logo the
+// company's name stands in. Set once the company is known; null clears it.
+let brand = null;
+export function setSplashBrand(b) {
+  brand = b && b.name ? { name: String(b.name), logo: b.logo || null } : null;
+}
+
+// Built with DOM calls, not markup, because the name is company-supplied text.
+// The logo is a data URI the server only stores after checking it is an image.
+function cobrand() {
+  const top = document.createElement('div');
+  top.className = 'splash-co';
+  if (brand.logo && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(brand.logo)) {
+    const img = document.createElement('img');
+    img.className = 'splash-co-logo';
+    img.src = brand.logo;
+    img.alt = brand.name;
+    top.append(img);
+  } else {
+    const name = document.createElement('span');
+    name.className = 'splash-co-name';
+    name.textContent = brand.name;
+    top.append(name);
+  }
+  const x = document.createElement('span');
+  x.className = 'splash-x';
+  x.setAttribute('aria-hidden', 'true');
+  x.textContent = '×';
+  return [top, x];
+}
+
 function build(note, quick) {
   const el = document.createElement('div');
-  el.className = quick ? 'splash quick' : 'splash';
+  el.className = (quick ? 'splash quick' : 'splash') + (brand ? ' cobrand' : '');
   el.setAttribute('role', 'status');
   el.setAttribute('aria-live', 'polite');
   el.innerHTML = `<div class="splash-lock">
@@ -34,6 +66,7 @@ function build(note, quick) {
       <p class="splash-note">${note || ''}</p>
     </div>`;
   if (!note) el.querySelector('.splash-note').remove();
+  if (brand) el.querySelector('.splash-lock').prepend(...cobrand());
   return el;
 }
 
@@ -63,7 +96,7 @@ export async function splash({ work, note, quick } = {}) {
   const el = build(note, quick);
   document.body.append(el);
 
-  const floor = cssMs(el, '--beat') + cssMs(el, '--hold');
+  const floor = cssMs(el, '--lead') + cssMs(el, '--beat') + cssMs(el, '--hold');
   const fade = cssMs(el, '--fade');
 
   // one frame before the run class, so the start state is painted first and
