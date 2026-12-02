@@ -2757,11 +2757,21 @@ function orgSlugFromHost(hostname) {
   return sub;
 }
 
+// A subdomain an owner may give a tenant: 3 to 40 lowercase letters, digits or
+// hyphens, not starting or ending with a hyphen, and not a reserved name.
+function subdomainProblem(sub) {
+  if (typeof sub !== 'string' || !/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(sub)) {
+    return 'Use 3 to 40 lowercase letters, numbers or hyphens, starting and ending with a letter or number.';
+  }
+  if (RESERVED_SUBDOMAINS.has(sub)) return `${sub} is reserved for SecMox itself. Pick another.`;
+  return null;
+}
+
 async function orgFromHost(db, hostname) {
   const slug = orgSlugFromHost(hostname);
   if (!slug) return null;
   return db
-    .prepare("SELECT id, name, slug, logo FROM orgs WHERE slug = ? AND status = 'active'")
+    .prepare("SELECT id, name, slug, logo FROM orgs WHERE slug = ? AND status = 'active' AND subdomain_on = 1")
     .bind(slug)
     .first();
 }
@@ -3379,7 +3389,7 @@ function slugify(name) {
 app.get('/api/console/orgs', async (c) => {
   if (c.get('user').platform_role !== 'owner') return fail(c, 403, 'Only the owner manages companies.');
   const rows = await c.env.DB.prepare(
-    `SELECT o.id, o.name, o.slug, o.plan, o.status, o.is_sandbox, o.created_at,
+    `SELECT o.id, o.name, o.slug, o.subdomain_on, o.plan, o.status, o.is_sandbox, o.created_at,
             (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS members
        FROM orgs o ORDER BY o.created_at DESC`,
   ).all();
@@ -3392,9 +3402,21 @@ app.post('/api/console/orgs', async (c) => {
   const name = (body?.name ?? '').toString().trim().slice(0, 80);
   if (name.length < 2) return fail(c, 400, 'Give the company a name.');
 
-  let slug = slugify(name);
-  const clash = await c.env.DB.prepare('SELECT 1 FROM orgs WHERE slug = ?').bind(slug).first();
-  if (clash) slug = `${slug}-${Math.random().toString(36).slice(2, 6)}`;
+  // The slug is the tenant's subdomain. An owner can pick it; otherwise it is
+  // made from the name, and nudged if that is taken or reserved.
+  let slug;
+  const wanted = (body?.subdomain ?? '').toString().trim().toLowerCase();
+  if (wanted) {
+    const problem = subdomainProblem(wanted);
+    if (problem) return fail(c, 400, problem);
+    const taken = await c.env.DB.prepare('SELECT name FROM orgs WHERE slug = ?').bind(wanted).first();
+    if (taken) return fail(c, 409, `${wanted}.${ROOT_DOMAIN} already belongs to ${taken.name}.`);
+    slug = wanted;
+  } else {
+    slug = slugify(name);
+    const clash = await c.env.DB.prepare('SELECT 1 FROM orgs WHERE slug = ?').bind(slug).first();
+    if (clash || subdomainProblem(slug)) slug = `${slug}-${Math.random().toString(36).slice(2, 6)}`;
+  }
 
   const id = newId('org');
   await c.env.DB.prepare(
@@ -3423,6 +3445,47 @@ app.get('/api/console/orgs/:id/members', async (c) => {
 
 // Bootstrap a company's first admin (or add any member) by email. The account
 // must already exist; invites handle people who do not yet.
+// Is a subdomain free? For the live check as the owner types.
+app.get('/api/console/subdomain-check', async (c) => {
+  if (c.get('user').platform_role !== 'owner') return fail(c, 403, 'Only the owner manages companies.');
+  const sub = (c.req.query('s') || '').trim().toLowerCase();
+  const problem = subdomainProblem(sub);
+  if (problem) return c.json({ ok: false, reason: problem });
+  const taken = await c.env.DB.prepare('SELECT id, name FROM orgs WHERE slug = ?').bind(sub).first();
+  if (taken) return c.json({ ok: false, reason: `Taken by ${taken.name}.`, org_id: taken.id });
+  return c.json({ ok: true });
+});
+
+// Change a tenant's subdomain, or switch it on or off. A change takes effect at
+// once: the old address stops answering. Leads stay with the tenant, since they
+// are tied to the tenant, not to the address.
+app.post('/api/console/orgs/:id/subdomain', async (c) => {
+  if (c.get('user').platform_role !== 'owner') return fail(c, 403, 'Only the owner manages companies.');
+  const id = c.req.param('id');
+  const org = await c.env.DB.prepare('SELECT id, slug FROM orgs WHERE id = ?').bind(id).first();
+  if (!org) return fail(c, 404, 'No such tenant.');
+  const body = await c.req.json().catch(() => null);
+  if (!body) return fail(c, 400, 'Send JSON.');
+
+  let slug = org.slug;
+  if (body.subdomain !== undefined) {
+    const sub = String(body.subdomain).trim().toLowerCase();
+    const problem = subdomainProblem(sub);
+    if (problem) return fail(c, 400, problem);
+    if (sub !== org.slug) {
+      const taken = await c.env.DB.prepare('SELECT name FROM orgs WHERE slug = ?').bind(sub).first();
+      if (taken) return fail(c, 409, `${sub}.${ROOT_DOMAIN} already belongs to ${taken.name}.`);
+      slug = sub;
+    }
+  }
+  const on = body.on === undefined ? null : body.on ? 1 : 0;
+  await c.env.DB.prepare('UPDATE orgs SET slug = ?, subdomain_on = COALESCE(?, subdomain_on) WHERE id = ?')
+    .bind(slug, on, id)
+    .run();
+  const row = await c.env.DB.prepare('SELECT slug, subdomain_on FROM orgs WHERE id = ?').bind(id).first();
+  return c.json({ ok: true, slug: row.slug, subdomain_on: row.subdomain_on });
+});
+
 app.post('/api/console/orgs/:id/members', async (c) => {
   if (c.get('user').platform_role !== 'owner') return fail(c, 403, 'Only the owner manages companies.');
   const body = await c.req.json().catch(() => null);

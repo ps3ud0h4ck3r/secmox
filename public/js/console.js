@@ -136,8 +136,85 @@ function orgCard(o) {
   });
 
   head.append(toggle);
-  card.append(head, roster);
+  card.append(head, subdomainRow(o), roster);
   return card;
+}
+
+// The tenant's address, <slug>.secmox.com: a link while it is on, with Change
+// and Turn off / Turn on. Changing it moves the address at once.
+function subdomainRow(o) {
+  const row = document.createElement('div');
+  row.className = 'con-sub';
+  const msg = document.createElement('p');
+  msg.className = 'msg';
+
+  const view = () => {
+    row.replaceChildren();
+    const addr = `${o.slug}.secmox.com`;
+    if (o.subdomain_on) {
+      const a = document.createElement('a');
+      a.href = `https://${addr}`;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.className = 'con-sub-link';
+      a.textContent = addr;
+      row.append(a);
+    } else {
+      const off = document.createElement('span');
+      off.className = 'con-sub-off';
+      off.textContent = `${addr} (off)`;
+      row.append(off);
+    }
+    const change = button('Change', () => edit());
+    const flip = button(o.subdomain_on ? 'Turn off' : 'Turn on', () => save({ on: !o.subdomain_on }));
+    row.append(change, flip, msg);
+  };
+
+  const edit = () => {
+    row.replaceChildren();
+    const field = document.createElement('div');
+    field.className = 'con-sub-field';
+    const input = document.createElement('input');
+    input.value = o.slug;
+    input.setAttribute('aria-label', `New subdomain for ${o.name}`);
+    input.spellcheck = false;
+    const suffix = document.createElement('span');
+    suffix.className = 'con-sub-suffix';
+    suffix.textContent = '.secmox.com';
+    field.append(input, suffix);
+    const ok = button('Save', () => save({ subdomain: input.value.trim().toLowerCase() }));
+    const cancel = button('Cancel', () => view());
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') ok.click();
+      if (e.key === 'Escape') cancel.click();
+    });
+    row.append(field, ok, cancel, msg);
+    input.focus();
+  };
+
+  const save = async (patch) => {
+    try {
+      const out = await api(`/api/console/orgs/${o.id}/subdomain`, { method: 'POST', body: JSON.stringify(patch) });
+      o.slug = out.slug;
+      o.subdomain_on = out.subdomain_on;
+      view();
+      say(msg, 'Saved. Live now.', 'ok');
+    } catch (err) {
+      say(msg, err.message, 'err');
+    }
+  };
+
+  view();
+  return row;
+}
+
+function button(label, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'inf ghost small';
+  b.textContent = label;
+  b.addEventListener('click', onClick);
+  return b;
 }
 
 async function loadRoster(orgId, into) {
@@ -175,6 +252,45 @@ async function loadRoster(orgId, into) {
   }
 }
 
+// The subdomain follows the name until the owner types one of their own.
+let subTouched = false;
+let subCheckTimer = null;
+const subFromName = (name) =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+
+function checkSub() {
+  clearTimeout(subCheckTimer);
+  const s = $('orgSub').value.trim().toLowerCase();
+  const status = $('orgSubStatus');
+  status.className = 'con-sub-status';
+  if (!s) {
+    status.textContent = '';
+    return;
+  }
+  status.textContent = 'checking';
+  subCheckTimer = setTimeout(async () => {
+    try {
+      const out = await api(`/api/console/subdomain-check?s=${encodeURIComponent(s)}`);
+      if ($('orgSub').value.trim().toLowerCase() !== s) return;
+      status.textContent = out.ok ? `${s}.secmox.com is free` : out.reason;
+      status.classList.add(out.ok ? 'is-ok' : 'is-bad');
+    } catch (err) {
+      status.textContent = err.message;
+      status.classList.add('is-bad');
+    }
+  }, 300);
+}
+
+$('orgName').addEventListener('input', () => {
+  if (subTouched) return;
+  $('orgSub').value = subFromName($('orgName').value);
+  checkSub();
+});
+$('orgSub').addEventListener('input', () => {
+  subTouched = $('orgSub').value.trim() !== '';
+  checkSub();
+});
+
 $('orgForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = $('orgName').value.trim();
@@ -183,11 +299,18 @@ $('orgForm').addEventListener('submit', async (e) => {
   try {
     await api('/api/console/orgs', {
       method: 'POST',
-      body: JSON.stringify({ name, is_sandbox: $('orgSandbox').checked }),
+      body: JSON.stringify({
+        name,
+        is_sandbox: $('orgSandbox').checked,
+        subdomain: $('orgSub').value.trim().toLowerCase(),
+      }),
     });
     $('orgName').value = '';
     $('orgSandbox').checked = false;
-    say($('orgMsg'), `Created ${name}.`, 'ok');
+    $('orgSub').value = '';
+    $('orgSubStatus').textContent = '';
+    subTouched = false;
+    say($('orgMsg'), `Created ${name}. Its address is live now.`, 'ok');
     await loadTenants();
   } catch (err) {
     say($('orgMsg'), err.message, 'err');
