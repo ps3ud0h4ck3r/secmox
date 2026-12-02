@@ -241,6 +241,7 @@ CREATE TABLE IF NOT EXISTS orgs (
   status      TEXT NOT NULL DEFAULT 'active',
   is_sandbox  INTEGER NOT NULL DEFAULT 0,
   logo        TEXT,
+  subdomain_on INTEGER NOT NULL DEFAULT 1,
   created_at  TEXT NOT NULL
 );
 

@@ -68,6 +68,13 @@
           <label class="con-check"><input type="checkbox" id="orgSandbox"> Sandbox</label>
           <button class="inf ghost" id="orgCreate" type="submit">Create tenant</button>
         </div>
+        <div class="con-row con-sub-row">
+          <div class="con-sub-field">
+            <input id="orgSub" placeholder="subdomain" aria-label="Subdomain" autocomplete="off" spellcheck="false">
+            <span class="con-sub-suffix">.secmox.com</span>
+          </div>
+          <span class="con-sub-status" id="orgSubStatus" aria-live="polite"></span>
+        </div>
         <p class="msg" id="orgMsg"></p>
       </form>
       <div class="con-list" id="orgList"></div>
