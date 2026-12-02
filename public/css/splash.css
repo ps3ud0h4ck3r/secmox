@@ -70,13 +70,11 @@
 .splash.run .splash-note{animation-name:sp-note;animation-timing-function:ease-out;
   animation-duration:calc(var(--beat) * .24);animation-delay:calc(var(--lead) + var(--beat) * .72)}
 
-/* Co-branded: the company rises in, the x follows, then SecMox draws as usual.
+/* Co-branded: the company's name rises in, the x follows, then SecMox draws as usual.
    --lead pushes the SecMox sequence back by the company's entrance. */
 .splash.cobrand{--lead:650ms}
 .splash.quick.cobrand{--lead:390ms}
-.splash-co{display:flex;align-items:center;justify-content:center;min-height:56px;opacity:0}
-.splash-co-logo{display:block;max-height:64px;max-width:220px;width:auto;height:auto;
-  border-radius:8px;background:#fff;padding:6px;object-fit:contain}
+.splash-co{display:flex;align-items:center;justify-content:center;opacity:0}
 .splash-co-name{font-family:var(--display);font-weight:700;font-size:30px;line-height:1.1;
   letter-spacing:.02em;color:var(--text);text-align:center;max-width:80vw}
 .splash-x{font-family:var(--mono);font-size:18px;color:var(--faint);line-height:1;opacity:0}
@@ -116,5 +114,4 @@
   .splash-mark{width:38px;height:38px}
   .splash-text{font-size:27px}
   .splash-co-name{font-size:24px}
-  .splash-co-logo{max-height:52px;max-width:180px}
 }

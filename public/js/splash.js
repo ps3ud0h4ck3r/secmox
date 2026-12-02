@@ -19,31 +19,22 @@ const MARK = `<svg class="splash-mark" viewBox="0 0 32 32" aria-hidden="true">
   <path class="core" d="M11 13 L16 10 L21 13 V19 L16 22 L11 19 Z"/>
 </svg>`;
 
-// A company's learners, and anyone on its subdomain, see the company on top,
-// an x, then the SecMox lockup: "Craw Security x SecMox". With no logo the
-// company's name stands in. Set once the company is known; null clears it.
+// A company's learners, and anyone on its subdomain, see the company's name on
+// top, an x, then the SecMox lockup: "Craw Security x SecMox". Name only, never
+// a logo. Set once the company is known; null clears it.
 let brand = null;
 export function setSplashBrand(b) {
-  brand = b && b.name ? { name: String(b.name), logo: b.logo || null } : null;
+  brand = b && b.name ? { name: String(b.name) } : null;
 }
 
 // Built with DOM calls, not markup, because the name is company-supplied text.
-// The logo is a data URI the server only stores after checking it is an image.
 function cobrand() {
   const top = document.createElement('div');
   top.className = 'splash-co';
-  if (brand.logo && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(brand.logo)) {
-    const img = document.createElement('img');
-    img.className = 'splash-co-logo';
-    img.src = brand.logo;
-    img.alt = brand.name;
-    top.append(img);
-  } else {
-    const name = document.createElement('span');
-    name.className = 'splash-co-name';
-    name.textContent = brand.name;
-    top.append(name);
-  }
+  const name = document.createElement('span');
+  name.className = 'splash-co-name';
+  name.textContent = brand.name;
+  top.append(name);
   const x = document.createElement('span');
   x.className = 'splash-x';
   x.setAttribute('aria-hidden', 'true');
