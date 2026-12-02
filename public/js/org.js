@@ -67,6 +67,43 @@ async function loadMembers() {
   }
 }
 
+const BAND_LABEL = { ready: 'Ready', close: 'Close', building: 'Building', shaky: 'Shaky', cold: 'Cold' };
+
+async function loadLeads() {
+  try {
+    const out = await api(`/api/org/${orgId}/leads`);
+    const link = $('leadsAddress');
+    link.href = out.address;
+    link.textContent = out.address.replace('https://', '');
+    $('leadsCsv').href = `/api/org/${orgId}/leads.csv`;
+    const leads = out.leads || [];
+    $('leadsCount').textContent = leads.length === 1 ? '1 lead' : `${leads.length} leads`;
+    const rows = leads.map((l) => {
+      const tr = document.createElement('tr');
+      const best = l.best == null ? 'Not taken yet' : `${l.best} (${BAND_LABEL[l.band] || l.band})`;
+      tr.append(
+        cell(l.email, 'q'),
+        cell(l.name || '-', 'meta'),
+        cell(best, l.best == null ? 'meta' : ''),
+        cell(String(l.attempts), 'meta'),
+        cell(since(l.last_at || l.signed_up), 'meta'),
+      );
+      return tr;
+    });
+    if (!rows.length) {
+      const tr = document.createElement('tr');
+      const td = cell('No leads yet. Share your test page address with students and walk-ins.', 'none');
+      td.colSpan = 5;
+      tr.append(td);
+      $('leadRows').replaceChildren(tr);
+    } else {
+      $('leadRows').replaceChildren(...rows);
+    }
+  } catch (err) {
+    say($('leadsMsg'), err.message, 'err');
+  }
+}
+
 async function loadInvites() {
   const out = await api(`/api/org/${orgId}/invites`);
   const rows = (out.invites || []).map((inv) => {
@@ -289,7 +326,7 @@ function wire() {
 
   $('orgPick').addEventListener('change', async () => {
     orgId = $('orgPick').value;
-    await Promise.all([loadMembers(), loadInvites(), loadCohorts(), loadBranding(), loadOrgContent()]);
+    await Promise.all([loadMembers(), loadInvites(), loadLeads(), loadCohorts(), loadBranding(), loadOrgContent()]);
   });
 
   setupOrgContent(() => orgId);
@@ -319,7 +356,7 @@ function wire() {
       );
     }
     wire();
-    await Promise.all([loadMembers(), loadInvites(), loadCohorts(), loadBranding(), loadOrgContent()]);
+    await Promise.all([loadMembers(), loadInvites(), loadLeads(), loadCohorts(), loadBranding(), loadOrgContent()]);
     $('main').hidden = false;
   } catch (err) {
     if (err.status === 401) {

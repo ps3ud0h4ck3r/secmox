@@ -346,11 +346,13 @@ app.post('/api/score/submit', async (c) => {
   // and derive strengths and weaknesses without re-grading.
   const summary = review.map((r) => ({ title: r.title, depth: r.depth, step_count: r.step_count }));
   const detail = JSON.stringify({ band, chains: summary });
+  // Taken on a company's subdomain: the company sees it in its leads list.
+  const source = await orgFromHost(c.env.DB, new URL(c.req.url).hostname);
   await c.env.DB.prepare(
-    `INSERT INTO score_results (id, user_id, role, score, items_total, items_correct, detail, code, candidate_name, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO score_results (id, user_id, role, score, items_total, items_correct, detail, code, candidate_name, source_org_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, user.id, role, score, totalSteps, totalCorrect, detail, code, name || null, nowIso())
+    .bind(id, user.id, role, score, totalSteps, totalCorrect, detail, code, name || null, source?.id ?? null, nowIso())
     .run();
 
   return c.json({ id, code, role, score, band, correct: totalCorrect, total: totalSteps, review });
@@ -803,11 +805,13 @@ app.post('/api/auth/signup', async (c) => {
 
   const { salt, hash, iterations } = await hashNewPassword(body.password);
   const id = newId('usr');
+  // Signed up on a company's subdomain: tag them as that company's lead.
+  const source = await orgFromHost(c.env.DB, new URL(c.req.url).hostname);
   await c.env.DB.prepare(
-    `INSERT INTO users (id, email, password_hash, password_salt, iterations, track, is_admin, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+    `INSERT INTO users (id, email, password_hash, password_salt, iterations, track, is_admin, source_org_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
   )
-    .bind(id, email, hash, salt, iterations, track, nowIso())
+    .bind(id, email, hash, salt, iterations, track, source?.id ?? null, nowIso())
     .run();
 
   const { token } = await createSession(c.env.DB, id);
@@ -2734,6 +2738,95 @@ app.post('/api/org/:orgId/cohorts/:cid/members/:uid/remove', async (c) => {
   return c.json({ ok: true });
 });
 
+/* ------------------------------------------------- institute subdomains */
+
+// A company can have its own address, <slug>.secmox.com, with a branded free
+// test on it. Anyone who signs up or takes the Score there is tagged as that
+// company's lead (users.source_org_id, score_results.source_org_id).
+const ROOT_DOMAIN = 'secmox.com';
+const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'admin', 'console', 'mail']);
+
+function orgSlugFromHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  if (!host.endsWith('.' + ROOT_DOMAIN)) return null;
+  const sub = host.slice(0, -(ROOT_DOMAIN.length + 1));
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(sub) || RESERVED_SUBDOMAINS.has(sub)) return null;
+  return sub;
+}
+
+async function orgFromHost(db, hostname) {
+  const slug = orgSlugFromHost(hostname);
+  if (!slug) return null;
+  return db
+    .prepare("SELECT id, name, slug, logo FROM orgs WHERE slug = ? AND status = 'active'")
+    .bind(slug)
+    .first();
+}
+
+// Everyone who came in through the company's subdomain: signed up there, or
+// took a Score there. Best score and attempts count only runs taken there.
+async function orgLeads(db, orgId) {
+  const rows = await db
+    .prepare(
+      `WITH lead_ids AS (
+         SELECT id AS user_id FROM users WHERE source_org_id = ?1
+         UNION
+         SELECT user_id FROM score_results WHERE source_org_id = ?1
+       ),
+       runs AS (
+         SELECT user_id, MAX(score) AS best, COUNT(*) AS attempts, MAX(created_at) AS last_at,
+                MAX(candidate_name) AS name
+           FROM score_results WHERE source_org_id = ?1 GROUP BY user_id
+       )
+       SELECT u.email, u.created_at AS signed_up, r.best, r.attempts, r.last_at, r.name
+         FROM lead_ids l
+         JOIN users u ON u.id = l.user_id
+         LEFT JOIN runs r ON r.user_id = l.user_id
+        ORDER BY COALESCE(r.last_at, u.created_at) DESC
+        LIMIT 1000`,
+    )
+    .bind(orgId)
+    .all();
+  return (rows.results || []).map((r) => ({
+    email: r.email,
+    name: r.name ?? null,
+    signed_up: r.signed_up,
+    best: r.best ?? null,
+    band: r.best == null ? null : scoreBand(r.best),
+    attempts: r.attempts ?? 0,
+    last_at: r.last_at ?? null,
+  }));
+}
+
+app.get('/api/org/:orgId/leads', async (c) => {
+  const orgId = c.req.param('orgId');
+  if (!(await isOrgStaff(c.env.DB, c.get('user'), orgId))) return fail(c, 403, 'Not your company.');
+  const org = await c.env.DB.prepare('SELECT slug FROM orgs WHERE id = ?').bind(orgId).first();
+  if (!org) return fail(c, 404, 'No such company.');
+  const leads = await orgLeads(c.env.DB, orgId);
+  return c.json({ address: `https://${org.slug}.${ROOT_DOMAIN}`, leads });
+});
+
+app.get('/api/org/:orgId/leads.csv', async (c) => {
+  const orgId = c.req.param('orgId');
+  if (!(await isOrgStaff(c.env.DB, c.get('user'), orgId))) return fail(c, 403, 'Not your company.');
+  const leads = await orgLeads(c.env.DB, orgId);
+  const esc = (v) => {
+    const s = String(v ?? '');
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const lines = [['email', 'name', 'best_score', 'band', 'attempts', 'signed_up', 'last_test'].join(',')];
+  for (const l of leads) {
+    lines.push([l.email, l.name, l.best, l.band, l.attempts, l.signed_up, l.last_at].map(esc).join(','));
+  }
+  return new Response(lines.join('\n') + '\n', {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="secmox-leads.csv"',
+    },
+  });
+});
+
 /* ----------------------------------------------------------- branding */
 
 app.get('/api/org/:orgId/branding', async (c) => {
@@ -3596,12 +3689,50 @@ function withSecurity(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
+// The branded front page of a company's subdomain: the static /for/ shell with
+// the company's name and logo baked in. The logo is the data URI saved through
+// the branding endpoint, which only accepts base64 image data URIs.
+async function serveOrgLanding(env, url, org) {
+  const res = await env.ASSETS.fetch(new Request(new URL('/for/index.html', url.origin)));
+  if (!res.ok) return res;
+  const name = ogEsc(org.name);
+  const logo =
+    org.logo && /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(org.logo)
+      ? `<img class="org-logo" src="${org.logo}" alt="${name} logo">`
+      : '';
+  const tags = ogTags({
+    title: `Free cyber interview readiness test by ${org.name}`,
+    description: `Take a timed test built from real security incidents. Get a score out of 1000, your weak spots and a code you can put on your resume. Offered by ${org.name}.`,
+    image: `${NEW_ORIGIN}/og.png`,
+    pageUrl: url.origin + '/',
+  });
+  const html = (await res.text())
+    .replace('<!--ORG_LOGO-->', logo)
+    .replaceAll('__ORG_NAME__', name)
+    .replace('</head>', `${tags}\n</head>`);
+  return new Response(html, {
+    status: 200,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' },
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.hostname === OLD_HOST) {
       return Response.redirect(NEW_ORIGIN + url.pathname + url.search, 301);
     }
+    // A company subdomain: its front page is the branded test page; every other
+    // path (the app, the API, assets) works as on secmox.com. An unknown or
+    // inactive company goes to secmox.com.
+    const isLanding = url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/for/');
+    if (orgSlugFromHost(url.hostname) && isLanding && env.ASSETS) {
+      const org = await orgFromHost(env.DB, url.hostname);
+      if (!org) return Response.redirect(NEW_ORIGIN + '/', 302);
+      return withSecurity(await serveOrgLanding(env, url, org));
+    }
+    // The bare /for/ shell has placeholders; it only makes sense on a subdomain.
+    if (url.pathname.startsWith('/for/')) return Response.redirect(url.origin + '/', 302);
     if (url.pathname.startsWith('/api/')) return app.fetch(request, env, ctx);
     if (!env.ASSETS) return app.fetch(request, env, ctx);
     // Shareable pages get server-injected previews; profile uses clean /u/<handle>.

@@ -467,6 +467,15 @@ async function enterApp() {
   // dashboard and the first question are already aimed. Everyone else lands on
   // the dashboard. forceOnboard (from ?onboard=1 or the Account re-aim) brings
   // the screen back on demand, since it is otherwise first-run only.
+  if (pendingScore) {
+    pendingScore = false;
+    await loadBookmarks();
+    show('scoreView');
+    openScore();
+    handleVerifiedParam();
+    maybeEmailBanner();
+    return;
+  }
   if (forceOnboard || !state.user.onboarded_at) {
     forceOnboard = false;
     enterOnboarding();
@@ -511,6 +520,9 @@ const obPick = { role: null, level: null };
 // When true, enterApp shows onboarding even for an already-onboarded user, so
 // the first-run screen is reachable again (via ?onboard=1 or the re-aim button).
 let forceOnboard = false;
+// ?go=score (from a company's subdomain test page): skip onboarding and the
+// dashboard and open the Score as soon as the learner is signed in.
+let pendingScore = false;
 
 function enterOnboarding() {
   obPick.role = state.user.target_role ?? null;
@@ -1254,6 +1266,10 @@ async function loadCoverage() {
   // The landing's find-your-role hook lands here as ?find=role; after the
   // session restores, drop straight into the diagnostic.
   const wantsFind = params.get('find') === 'role';
+  if (params.get('go') === 'score') {
+    pendingScore = true;
+    if (!wantsNew) window.history.replaceState({}, '', window.location.pathname);
+  }
 
   // ?onboard=1 brings the first-run screen back for an already-onboarded user.
   if (params.get('onboard') === '1') {
